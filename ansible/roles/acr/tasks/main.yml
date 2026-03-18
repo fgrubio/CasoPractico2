@@ -1,0 +1,42 @@
+- name: Pull an image
+  containers.podman.podman_image:
+    name: "{{ item }}"
+    arch: amd64
+  loop:
+    - docker.io/nginx:latest
+    - docker.io/jsosa15/azure-vote-front:v1
+    - docker.io/redis:6.0.8
+
+- name: Tag the nginx image
+  containers.podman.podman_tag:
+    image: docker.io/nginx:latest
+    target_names:
+      - "{{ acr_name }}/nginx:casopractico2"
+
+- name: Tag the azure-vote image
+  containers.podman.podman_tag:
+    image: docker.io/jsosa15/azure-vote-front:v1
+    target_names:
+      - "{{ acr_name }}/azure-vote-front:casopractico2"
+
+- name: Tag the redis image
+  containers.podman.podman_tag:
+    image: docker.io/redis:6.0.8
+    target_names:
+      - "{{ acr_name }}/redis:casopractico2"
+
+- name: Login en ACR
+  containers.podman.podman_login:
+    registry: "{{ acr_name }}"
+    username: "{{ acr_user }}"
+    password: "{{ acr_password }}"
+
+- name: Push imagen al ACR
+  containers.podman.podman_image:
+    name: "{{ item }}"
+    tag: "casopractico2"
+    push: true
+  loop:
+    - "{{ acr_name }}/nginx"
+    - "{{ acr_name }}/azure-vote-front"
+    - "{{ acr_name }}/redis"

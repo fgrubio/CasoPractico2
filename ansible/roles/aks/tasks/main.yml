@@ -1,0 +1,138 @@
+- name: Crear namespace
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ namespace }}"
+
+- name: Crear secreto para ACR
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: acr-secret
+        namespace: "{{ namespace }}"
+      type: kubernetes.io/dockerconfigjson
+      data:
+        .dockerconfigjson: "{{ {'auths': {acr_name: {'username': acr_user, 'password': acr_password, 'auth': (acr_user + ':' + acr_password) | b64encode}}} | to_json | b64encode }}"
+
+- name: Crear PersistentVolumeClaim
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: "{{ app_name }}-pvc"
+        namespace: "{{ namespace }}"
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: "{{ storage_size }}"
+
+- name: Crear Deployment Redis
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: redis
+        namespace: "{{ namespace }}"
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: redis
+        template:
+          metadata:
+            labels:
+              app: redis
+          spec:
+            imagePullSecrets:
+              - name: acr-secret
+            containers:
+              - name: redis
+                image: "{{ acr_name }}/{{ image_back_name }}:{{ image_tag }}"
+                ports:
+                  - containerPort: 6379
+                volumeMounts:
+                  - name: redis-storage
+                    mountPath: /data
+            volumes:
+              - name: redis-storage
+                persistentVolumeClaim:
+                  claimName: "{{ app_name }}-pvc"
+
+- name: Crear Service Redis
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: redis-service
+        namespace: "{{ namespace }}"
+      spec:
+        type: ClusterIP
+        selector:
+          app: redis
+        ports:
+          - protocol: TCP
+            port: 6379
+            targetPort: 6379
+
+- name: Crear Deployment Frontend
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: "{{ app_name }}"
+        namespace: "{{ namespace }}"
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: "{{ app_name }}"
+        template:
+          metadata:
+            labels:
+              app: "{{ app_name }}"
+          spec:
+            imagePullSecrets:
+              - name: acr-secret
+            containers:
+              - name: "{{ app_name }}"
+                image: "{{ acr_name }}/{{ image_front_name }}:{{ image_tag }}"
+                ports:
+                  - containerPort: 80
+                env:
+                  - name: REDIS
+                    value: "redis-service"
+
+
+- name: Crear Service LoadBalancer
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: "{{ app_name }}-service"
+        namespace: "{{ namespace }}"
+      spec:
+        type: LoadBalancer
+        selector:
+          app: "{{ app_name }}"
+        ports:
+          - protocol: TCP
+            port: 80
+            targetPort: 80

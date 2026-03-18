@@ -1,0 +1,30 @@
+- name: Actualizar repositorios
+  ansible.builtin.apt:
+    update_cache: true
+  become: true
+
+- name: Instalar podman
+  ansible.builtin.apt:
+    name: podman
+    state: present
+  become: true
+
+- name: Login en ACR
+  containers.podman.podman_login:
+    registry: "{{ acr_name }}"
+    username: "{{ acr_user }}"
+    password: "{{ acr_password }}"
+
+- name: Pull imagen desde ACR
+  containers.podman.podman_image:
+    name: "{{ acr_name }}/nginx"
+    tag: "casopractico2"
+    pull: true
+
+- name: Correr contenedor
+  containers.podman.podman_container:
+    name: "mynginx"
+    image: "{{ acr_name }}/nginx:casopractico2"
+    state: started
+    ports:
+      - "8080:80"
